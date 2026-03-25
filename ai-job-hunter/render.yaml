@@ -1,0 +1,51 @@
+# render.yaml — Render.com deployment blueprint
+# Deploy with: render blueprint apply
+# Free tier: 512MB RAM, auto-sleep after 15min inactivity
+
+services:
+  - type: web
+    name: ai-job-hunter
+    env: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free          # upgrade to starter ($7/mo) to avoid sleep
+    region: oregon
+    branch: main
+
+    # Health check
+    healthCheckPath: /health
+
+    # Persistent disk for SQLite + resumes (free tier: 1GB)
+    disk:
+      name: app-data
+      mountPath: /app/data
+      sizeGB: 1
+
+    # Environment variables — set these in Render dashboard
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        value: sqlite:////app/data/jobs.db
+      - key: GROQ_API_KEY
+        sync: false        # Set in Render dashboard (secret)
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: MATCH_THRESHOLD
+        value: "80"
+      - key: MAX_JOBS_PER_DAY
+        value: "25"
+      - key: CRON_HOUR
+        value: "8"
+      - key: CRON_MINUTE
+        value: "0"
+      - key: REMOTEOK_ENABLED
+        value: "true"
+      - key: WWR_ENABLED
+        value: "true"
+      - key: THEMUSE_ENABLED
+        value: "true"

@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Job Hunter</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#f0f4ff', 100: '#dbe4ff', 500: '#4f6ef7', 600: '#3b5bdb', 700: '#2f4ac2' },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root { --accent: #4f6ef7; }
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .score-ring { transition: stroke-dashoffset 0.8s ease; }
+    .card-enter { animation: slideUp 0.3s ease forwards; }
+    @keyframes slideUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+    .tag { display:inline-flex; align-items:center; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:500; letter-spacing:0.02em; }
+    .skeleton { background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius:6px; }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+    .drop-zone { border: 2px dashed #94a3b8; transition: border-color 0.2s, background 0.2s; }
+    .drop-zone.over { border-color: var(--accent); background: #f0f4ff; }
+    .progress-bar { transition: width 0.4s ease; }
+    #toast { transition: all 0.3s ease; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800">
+
+<!-- ─── NAVBAR ──────────────────────────────────────────────────────────── -->
+<nav class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+  <div class="max-w-6xl mx-auto px-4 flex items-center justify-between h-14">
+    <div class="flex items-center gap-2">
+      <div class="w-7 h-7 rounded-lg flex items-center justify-center text-white text-sm font-bold" style="background:var(--accent)">AI</div>
+      <span class="font-semibold text-slate-800 text-sm tracking-tight">AI Job Hunter</span>
+    </div>
+    <div class="flex items-center gap-4">
+      <div id="nav-stats" class="hidden sm:flex items-center gap-4 text-xs text-slate-500">
+        <span id="stat-total">— jobs</span>
+        <span id="stat-matched" class="text-green-600 font-medium">— matched</span>
+      </div>
+      <button onclick="triggerPipeline()" id="run-btn"
+        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-all"
+        style="background:var(--accent)">
+        <svg id="run-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.131a1 1 0 000-1.664z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        <span id="run-label">Run Now</span>
+      </button>
+    </div>
+  </div>
+</nav>
+
+<!-- ─── TOAST ────────────────────────────────────────────────────────────── -->
+<div id="toast" class="fixed top-16 right-4 z-50 px-4 py-2.5 rounded-lg text-sm text-white shadow-lg opacity-0 pointer-events-none">
+  <span id="toast-msg"></span>
+</div>
+
+<div class="max-w-6xl mx-auto px-4 py-6">
+
+  <!-- ─── UPLOAD SECTION ──────────────────────────────────────────────────── -->
+  <div id="upload-section" class="mb-6">
+    <div id="drop-zone" class="drop-zone rounded-xl bg-white p-8 text-center cursor-pointer"
+         onclick="document.getElementById('file-input').click()"
+         ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+      <input type="file" id="file-input" accept=".pdf" class="hidden" onchange="handleFileSelect(event)" />
+      <div id="upload-idle">
+        <div class="w-12 h-12 rounded-xl bg-brand-50 flex items-center justify-center mx-auto mb-3">
+          <svg class="w-6 h-6 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <p class="text-sm font-medium text-slate-700">Drop your resume PDF here, or <span class="text-brand-600">click to browse</span></p>
+        <p class="text-xs text-slate-400 mt-1">PDF only · Max 5MB</p>
+      </div>
+      <div id="upload-progress" class="hidden">
+        <div class="w-10 h-10 rounded-full border-4 border-brand-100 border-t-brand-500 animate-spin mx-auto mb-2"></div>
+        <p class="text-sm text-slate-600">Parsing resume…</p>
+      </div>
+    </div>
+
+    <!-- Active resume card -->
+    <div id="resume-card" class="hidden mt-3 bg-white border border-slate-200 rounded-xl p-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-green-50 flex items-center justify-center flex-shrink-0">
+            <svg class="w-4.5 h-4.5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-800 truncate" id="resume-filename">—</p>
+            <p class="text-xs text-slate-500 mt-0.5" id="resume-meta">—</p>
+          </div>
+        </div>
+        <button onclick="document.getElementById('file-input').click()" class="text-xs text-brand-600 hover:underline flex-shrink-0">Replace</button>
+      </div>
+      <div class="mt-3 flex flex-wrap gap-1.5" id="resume-skills"></div>
+    </div>
+  </div>
+
+  <!-- ─── FILTER BAR ──────────────────────────────────────────────────────── -->
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <div class="flex items-center gap-2 flex-wrap">
+      <label class="text-xs text-slate-500 font-medium">Min score</label>
+      <select id="filter-score" onchange="applyFilters()"
+        class="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-300">
+        <option value="80">≥ 80%</option>
+        <option value="70">≥ 70%</option>
+        <option value="60">≥ 60%</option>
+        <option value="0">All</option>
+      </select>
+
+      <label class="text-xs text-slate-500 font-medium ml-2">Sort</label>
+      <select id="filter-sort" onchange="applyFilters()"
+        class="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-300">
+        <option value="score">Best match</option>
+        <option value="date">Newest first</option>
+      </select>
+
+      <label class="text-xs text-slate-500 font-medium ml-2">Source</label>
+      <select id="filter-source" onchange="applyFilters()"
+        class="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-300">
+        <option value="">All sources</option>
+        <option value="remoteok">RemoteOK</option>
+        <option value="wwr">WeWorkRemotely</option>
+        <option value="adzuna">Adzuna</option>
+        <option value="themuse">The Muse</option>
+      </select>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <div class="relative">
+        <input id="search-input" type="text" placeholder="Search title, company…" oninput="applyFilters()"
+          class="text-xs border border-slate-200 rounded-lg pl-7 pr-3 py-1.5 bg-white w-48 focus:outline-none focus:ring-2 focus:ring-brand-300" />
+        <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+      </div>
+      <button onclick="loadJobs()" class="text-xs text-brand-600 hover:underline">↺ Refresh</button>
+    </div>
+  </div>
+
+  <!-- ─── JOB COUNT HEADER ─────────────────────────────────────────────────── -->
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-sm font-semibold text-slate-700" id="jobs-header">Loading jobs…</h2>
+    <div id="last-run" class="text-xs text-slate-400"></div>
+  </div>
+
+  <!-- ─── JOB GRID ──────────────────────────────────────────────────────────── -->
+  <div id="jobs-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <!-- Skeletons -->
+    <div class="skeleton h-48 rounded-xl"></div>
+    <div class="skeleton h-48 rounded-xl"></div>
+    <div class="skeleton h-48 rounded-xl"></div>
+  </div>
+
+  <!-- ─── EMPTY STATE ──────────────────────────────────────────────────────── -->
+  <div id="empty-state" class="hidden text-center py-16">
+    <div class="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-4">
+      <svg class="w-7 h-7 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+      </svg>
+    </div>
+    <p class="text-sm font-medium text-slate-600">No jobs found</p>
+    <p class="text-xs text-slate-400 mt-1">Upload your resume and click "Run Now" to fetch today's matches</p>
+    <button onclick="triggerPipeline()" class="mt-4 px-4 py-2 rounded-lg text-sm font-medium text-white" style="background:var(--accent)">
+      Fetch Jobs Now
+    </button>
+  </div>
+
+  <!-- ─── STATS FOOTER ─────────────────────────────────────────────────────── -->
+  <div id="stats-bar" class="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div class="bg-white rounded-xl p-4 border border-slate-200">
+      <p class="text-2xl font-bold text-slate-800" id="s-total">—</p>
+      <p class="text-xs text-slate-500 mt-0.5">Total jobs scanned</p>
+    </div>
+    <div class="bg-white rounded-xl p-4 border border-slate-200">
+      <p class="text-2xl font-bold text-green-600" id="s-matched">—</p>
+      <p class="text-xs text-slate-500 mt-0.5">Strong matches (≥80%)</p>
+    </div>
+    <div class="bg-white rounded-xl p-4 border border-slate-200">
+      <p class="text-2xl font-bold text-brand-600" id="s-avg">—</p>
+      <p class="text-xs text-slate-500 mt-0.5">Avg match score</p>
+    </div>
+    <div class="bg-white rounded-xl p-4 border border-slate-200">
+      <p class="text-2xl font-bold text-slate-800" id="s-sources">—</p>
+      <p class="text-xs text-slate-500 mt-0.5">Sources active</p>
+    </div>
+  </div>
+</div>
+
+<!-- ─── JOB DETAIL MODAL ──────────────────────────────────────────────────── -->
+<div id="modal-overlay" class="fixed inset-0 bg-black/40 z-50 hidden items-center justify-center p-4" onclick="closeModal(event)">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
+    <div class="p-6">
+      <div class="flex items-start justify-between gap-3 mb-4">
+        <div class="min-w-0">
+          <h2 class="text-lg font-semibold text-slate-800" id="modal-title">—</h2>
+          <p class="text-sm text-slate-500 mt-0.5" id="modal-company">—</p>
+        </div>
+        <button onclick="document.getElementById('modal-overlay').classList.add('hidden')" class="text-slate-400 hover:text-slate-600 flex-shrink-0 mt-0.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex flex-wrap gap-2 mb-4" id="modal-tags"></div>
+
+      <!-- Score row -->
+      <div class="bg-slate-50 rounded-xl p-4 mb-4 grid grid-cols-3 gap-4">
+        <div class="text-center">
+          <p class="text-2xl font-bold" id="modal-score" style="color:var(--accent)">—</p>
+          <p class="text-xs text-slate-500 mt-0.5">Match score</p>
+        </div>
+        <div class="text-center">
+          <p class="text-sm font-medium text-slate-800 truncate" id="modal-location">—</p>
+          <p class="text-xs text-slate-500 mt-0.5">Location</p>
+        </div>
+        <div class="text-center">
+          <p class="text-sm font-medium text-slate-800" id="modal-salary">—</p>
+          <p class="text-xs text-slate-500 mt-0.5">Salary</p>
+        </div>
+      </div>
+
+      <!-- Match reason -->
+      <div class="mb-4" id="modal-reason-section">
+        <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Why this matches you</h3>
+        <p class="text-sm text-slate-700 leading-relaxed" id="modal-reason">—</p>
+      </div>
+
+      <!-- Missing skills -->
+      <div class="mb-4" id="modal-missing-section">
+        <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Skills gap</h3>
+        <div class="flex flex-wrap gap-1.5" id="modal-missing"></div>
+      </div>
+
+      <!-- Description -->
+      <div class="mb-5">
+        <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Job description</h3>
+        <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto" id="modal-desc">—</p>
+      </div>
+
+      <a id="modal-apply-btn" href="#" target="_blank"
+        class="block w-full text-center py-2.5 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-90"
+        style="background:var(--accent)">
+        Apply Now ↗
+      </a>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── State ─────────────────────────────────────────────────────────────────
+const API = '';  // same origin
+let allJobs = [];
+let activeResume = null;
+
+// ─── Init ──────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  loadResume();
+  loadJobs();
+  loadStats();
+});
+
+// ─── Toast ─────────────────────────────────────────────────────────────────
+function showToast(msg, type = 'info') {
+  const t = document.getElementById('toast');
+  const colors = { info: '#4f6ef7', success: '#16a34a', error: '#dc2626', warning: '#d97706' };
+  t.style.background = colors[type] || colors.info;
+  document.getElementById('toast-msg').textContent = msg;
+  t.style.opacity = '1';
+  t.style.pointerEvents = 'auto';
+  setTimeout(() => { t.style.opacity = '0'; t.style.pointerEvents = 'none'; }, 3500);
+}
+
+// ─── Resume ────────────────────────────────────────────────────────────────
+async function loadResume() {
+  try {
+    const r = await fetch(`${API}/api/resume/active`);
+    const data = await r.json();
+    if (data && data.id) renderResume(data);
+  } catch(e) { console.warn('Resume load failed', e); }
+}
+
+function renderResume(resume) {
+  activeResume = resume;
+  document.getElementById('resume-card').classList.remove('hidden');
+  document.getElementById('resume-filename').textContent = resume.filename;
+  const skillCount = resume.skills?.length || 0;
+  document.getElementById('resume-meta').textContent =
+    `${resume.experience_years || '3+'} years exp · ${skillCount} skills · ${resume.education || ''}`;
+  const skillsEl = document.getElementById('resume-skills');
+  skillsEl.innerHTML = '';
+  (resume.skills || []).slice(0, 12).forEach(s => {
+    const span = document.createElement('span');
+    span.className = 'tag bg-brand-50 text-brand-700';
+    span.textContent = s;
+    skillsEl.appendChild(span);
+  });
+  if ((resume.skills || []).length > 12) {
+    const more = document.createElement('span');
+    more.className = 'tag bg-slate-100 text-slate-500';
+    more.textContent = `+${resume.skills.length - 12} more`;
+    skillsEl.appendChild(more);
+  }
+}
+
+function handleDragOver(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.add('over');
+}
+function handleDragLeave(e) {
+  document.getElementById('drop-zone').classList.remove('over');
+}
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('over');
+  const file = e.dataTransfer.files[0];
+  if (file) uploadResume(file);
+}
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) uploadResume(file);
+}
+
+async function uploadResume(file) {
+  if (!file.name.endsWith('.pdf')) { showToast('Please upload a PDF file', 'error'); return; }
+  document.getElementById('upload-idle').classList.add('hidden');
+  document.getElementById('upload-progress').classList.remove('hidden');
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const r = await fetch(`${API}/api/resume/upload`, { method: 'POST', body: form });
+    if (!r.ok) {
+      const err = await r.json();
+      throw new Error(err.detail || 'Upload failed');
+    }
+    const data = await r.json();
+    renderResume(data);
+    showToast(`Resume parsed! Found ${data.skills?.length || 0} skills.`, 'success');
+  } catch(e) {
+    showToast(e.message || 'Upload failed', 'error');
+  } finally {
+    document.getElementById('upload-idle').classList.remove('hidden');
+    document.getElementById('upload-progress').classList.add('hidden');
+  }
+}
+
+// ─── Jobs ──────────────────────────────────────────────────────────────────
+async function loadJobs() {
+  const minScore = document.getElementById('filter-score').value;
+  const sort = document.getElementById('filter-sort').value;
+  const source = document.getElementById('filter-source').value;
+  let url = `${API}/api/jobs/all?min_score=${minScore}&sort_by=${sort}&limit=100`;
+  if (source) url += `&source=${source}`;
+  try {
+    const r = await fetch(url);
+    allJobs = await r.json();
+    applyFilters();
+  } catch(e) {
+    document.getElementById('jobs-container').innerHTML = '';
+    document.getElementById('empty-state').classList.remove('hidden');
+    showToast('Could not load jobs', 'error');
+  }
+}
+
+function applyFilters() {
+  const search = document.getElementById('search-input').value.toLowerCase();
+  const minScore = parseFloat(document.getElementById('filter-score').value);
+  const sort = document.getElementById('filter-sort').value;
+  const source = document.getElementById('filter-source').value;
+
+  let filtered = allJobs.filter(j => {
+    if (j.match_score < minScore) return false;
+    if (source && j.source !== source) return false;
+    if (search && !j.title.toLowerCase().includes(search) && !j.company.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  if (sort === 'score') filtered.sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
+  else filtered.sort((a, b) => new Date(b.posted_at) - new Date(a.posted_at));
+
+  renderJobs(filtered);
+}
+
+function renderJobs(jobs) {
+  const container = document.getElementById('jobs-container');
+  const empty = document.getElementById('empty-state');
+  const header = document.getElementById('jobs-header');
+
+  if (jobs.length === 0) {
+    container.innerHTML = '';
+    empty.classList.remove('hidden');
+    header.textContent = 'No jobs match your filters';
+    return;
+  }
+  empty.classList.add('hidden');
+  header.textContent = `${jobs.length} job${jobs.length !== 1 ? 's' : ''} found`;
+
+  container.innerHTML = jobs.map((job, i) => buildJobCard(job, i)).join('');
+}
+
+function buildJobCard(job, i) {
+  const score = job.match_score || 0;
+  const scoreColor = score >= 90 ? '#16a34a' : score >= 80 ? '#4f6ef7' : score >= 70 ? '#d97706' : '#94a3b8';
+  const posted = job.posted_at ? timeAgo(new Date(job.posted_at)) : 'Recently';
+  const tags = (job.tags || []).slice(0, 3);
+  const missing = (job.missing_skills || []).slice(0, 2);
+  const sourceLabel = { remoteok: 'RemoteOK', wwr: 'WWR', adzuna: 'Adzuna', themuse: 'The Muse' }[job.source] || job.source;
+
+  return `
+  <div class="card-enter bg-white border border-slate-200 rounded-xl p-4 hover:border-brand-300 hover:shadow-md transition-all cursor-pointer"
+       style="animation-delay:${i * 40}ms"
+       onclick='openModal(${JSON.stringify(job).replace(/'/g, "&#39;")})'>
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <div class="min-w-0">
+        <h3 class="text-sm font-semibold text-slate-800 leading-tight truncate" title="${esc(job.title)}">${esc(job.title)}</h3>
+        <p class="text-xs text-slate-500 mt-0.5 truncate">${esc(job.company)}</p>
+      </div>
+      <div class="flex-shrink-0 text-right">
+        <div class="text-lg font-bold" style="color:${scoreColor}">${score.toFixed(0)}<span class="text-xs font-normal text-slate-400">%</span></div>
+        <div class="text-[10px] text-slate-400">match</div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-1 mb-3">
+      ${tags.map(t => `<span class="tag bg-slate-100 text-slate-600">${esc(t)}</span>`).join('')}
+      <span class="tag" style="background:#f0f4ff;color:#4f6ef7">${sourceLabel}</span>
+    </div>
+
+    ${missing.length ? `
+    <div class="mb-3">
+      <p class="text-[10px] text-slate-400 mb-1">Skills gap</p>
+      <div class="flex flex-wrap gap-1">
+        ${missing.map(s => `<span class="tag bg-orange-50 text-orange-700">${esc(s)}</span>`).join('')}
+      </div>
+    </div>` : ''}
+
+    <div class="flex items-center justify-between mt-auto pt-2 border-t border-slate-100">
+      <div class="flex items-center gap-1 text-[11px] text-slate-400">
+        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        ${posted}
+      </div>
+      ${job.salary ? `<span class="text-[11px] text-green-600 font-medium truncate max-w-[120px]">${esc(job.salary)}</span>` : ''}
+      <a href="${esc(job.url)}" target="_blank" onclick="event.stopPropagation()"
+         class="text-[11px] font-medium text-brand-600 hover:underline">Apply ↗</a>
+    </div>
+  </div>`;
+}
+
+// ─── Modal ────────────────────────────────────────────────────────────────
+function openModal(job) {
+  const score = job.match_score || 0;
+  const scoreColor = score >= 90 ? '#16a34a' : score >= 80 ? '#4f6ef7' : score >= 70 ? '#d97706' : '#94a3b8';
+  document.getElementById('modal-title').textContent = job.title;
+  document.getElementById('modal-company').textContent = `${job.company} · ${job.location}`;
+  document.getElementById('modal-score').textContent = `${score.toFixed(0)}%`;
+  document.getElementById('modal-score').style.color = scoreColor;
+  document.getElementById('modal-location').textContent = job.location || 'Remote';
+  document.getElementById('modal-salary').textContent = job.salary || 'Not specified';
+  document.getElementById('modal-reason').textContent = job.match_reason || 'Score based on skill overlap.';
+  document.getElementById('modal-desc').textContent = job.description || '';
+  document.getElementById('modal-apply-btn').href = job.url;
+
+  const tagsEl = document.getElementById('modal-tags');
+  tagsEl.innerHTML = (job.tags || []).map(t => `<span class="tag bg-slate-100 text-slate-600">${esc(t)}</span>`).join('');
+
+  const missingEl = document.getElementById('modal-missing');
+  const missingArr = job.missing_skills || [];
+  missingEl.innerHTML = missingArr.length
+    ? missingArr.map(s => `<span class="tag bg-orange-50 text-orange-700">${esc(s)}</span>`).join('')
+    : '<span class="text-xs text-slate-400">No significant gaps detected</span>';
+
+  document.getElementById('modal-overlay').classList.remove('hidden');
+  document.getElementById('modal-overlay').classList.add('flex');
+}
+
+function closeModal(e) {
+  if (e.target === document.getElementById('modal-overlay')) {
+    document.getElementById('modal-overlay').classList.add('hidden');
+    document.getElementById('modal-overlay').classList.remove('flex');
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.getElementById('modal-overlay').classList.add('hidden');
+    document.getElementById('modal-overlay').classList.remove('flex');
+  }
+});
+
+// ─── Pipeline ─────────────────────────────────────────────────────────────
+async function triggerPipeline() {
+  const btn = document.getElementById('run-btn');
+  const label = document.getElementById('run-label');
+  const icon = document.getElementById('run-icon');
+  btn.disabled = true;
+  btn.style.opacity = '0.7';
+  label.textContent = 'Running…';
+  icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>';
+  showToast('Pipeline started — fetching & scoring jobs…', 'info');
+  try {
+    const r = await fetch(`${API}/api/jobs/run-pipeline`, { method: 'POST' });
+    const data = await r.json();
+    if (data.status === 'ok') {
+      showToast(`Done! ${data.matched} matches from ${data.fetched} jobs fetched.`, 'success');
+      document.getElementById('last-run').textContent = `Last run: just now`;
+      await loadJobs();
+      await loadStats();
+    } else if (data.status === 'skipped') {
+      showToast('Upload a resume first!', 'warning');
+    } else {
+      showToast(`Pipeline error: ${data.error || 'unknown'}`, 'error');
+    }
+  } catch(e) {
+    showToast('Pipeline request failed', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.style.opacity = '1';
+    label.textContent = 'Run Now';
+    icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.131a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>';
+  }
+}
+
+// ─── Stats ────────────────────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/api/jobs/stats`);
+    const s = await r.json();
+    document.getElementById('s-total').textContent = s.total_jobs ?? '—';
+    document.getElementById('s-matched').textContent = s.matched_jobs ?? '—';
+    document.getElementById('s-avg').textContent = s.avg_match_score ? `${s.avg_match_score}%` : '—';
+    document.getElementById('s-sources').textContent = Object.keys(s.sources || {}).length;
+    document.getElementById('stat-total').textContent = `${s.total_jobs ?? 0} jobs`;
+    document.getElementById('stat-matched').textContent = `${s.matched_jobs ?? 0} matched`;
+    document.getElementById('nav-stats').classList.remove('hidden');
+  } catch(e) { console.warn('Stats load failed', e); }
+}
+
+// ─── Helpers ───────────────────────────────────────────────────────────────
+function esc(str) {
+  return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function timeAgo(date) {
+  const diff = Math.floor((Date.now() - date) / 1000);
+  if (diff < 60) return 'Just now';
+  if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff/3600)}h ago`;
+  return `${Math.floor(diff/86400)}d ago`;
+}
+</script>
+</body>
+</html>
